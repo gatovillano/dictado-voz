@@ -1,0 +1,13 @@
+[Unit]
+Description=Dictado por voz offline para Wayland (Noctalia)
+After=graphical-session.target pipewire.service
+PartOf=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=%h/Proyectos/dictado-voz/.venv/bin/python %h/Proyectos/dictado-voz/app.py
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=graphical-session.target

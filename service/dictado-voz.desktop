@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Dictado por Voz
+Comment=Dictado por voz offline (faster-whisper) para Wayland
+Exec=/home/gato/Proyectos/dictado-voz/.venv/bin/python /home/gato/Proyectos/dictado-voz/app.py
+Icon=audio-input-microphone
+Terminal=false
+Categories=Utility;Audio;
+StartupNotify=false
