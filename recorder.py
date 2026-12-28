@@ -6,12 +6,15 @@ from __future__ import annotations
 import os
 import shutil
 import signal
+import struct
 import subprocess
 import tempfile
 import threading
 import wave
 from pathlib import Path
 from typing import Optional
+
+import numpy as np
 
 
 class RecorderError(RuntimeError):
@@ -162,6 +165,63 @@ class AudioRecorder:
         )
         stream.start()
         self._sd_stream = stream
+
+    def snapshot_audio(self) -> np.ndarray:
+        """
+        Devuelve una copia float32 [-1, 1] del audio capturado hasta ahora,
+        sin detener la grabación. Seguro para leer mientras el backend escribe.
+        """
+        with self._lock:
+            sd_process = self._proc is None and self._sd_stream is not None
+            frames = list(self._sd_frames) if sd_process else None
+            wav_path = self._wav_path
+
+        if frames is not None:
+            if not frames:
+                return np.zeros(0, dtype=np.float32)
+            audio = np.concatenate(frames, axis=0).reshape(-1)
+            return audio.astype(np.float32) / 32768.0
+
+        if wav_path is not None:
+            return self._read_wav_data_so_far(wav_path)
+
+        return np.zeros(0, dtype=np.float32)
+
+    @staticmethod
+    def _read_wav_data_so_far(wav_path: Path) -> np.ndarray:
+        """
+        Lee el chunk 'data' de un WAV que puede estar escribiéndose todavía.
+        Tolera cabeceras con tamaño de datos 0 / 0xFFFFFFFF / incompleto.
+        """
+        try:
+            data = wav_path.read_bytes()
+        except OSError:
+            return np.zeros(0, dtype=np.float32)
+
+        if len(data) < 12 or data[:4] != b"RIFF" or data[8:12] != b"WAVE":
+            return np.zeros(0, dtype=np.float32)
+
+        pos = 12
+        pcm = b""
+        while pos + 8 <= len(data):
+            chunk_id = data[pos : pos + 4]
+            chunk_size = struct.unpack_from("<I", data, pos + 4)[0]
+            body = pos + 8
+            if chunk_id == b"data":
+                if chunk_size == 0 or chunk_size == 0xFFFFFFFF or body + chunk_size > len(data):
+                    end = len(data)
+                else:
+                    end = body + chunk_size
+                pcm = data[body:end]
+                break
+            # Los chunks WAV se alinean a 2 bytes
+            pos = body + chunk_size + (chunk_size & 1)
+
+        if not pcm:
+            return np.zeros(0, dtype=np.float32)
+
+        pcm = pcm[: len(pcm) - (len(pcm) % 2)]
+        return np.frombuffer(pcm, dtype="<i2").astype(np.float32) / 32768.0
 
     def stop(self) -> Path:
         """Detiene la grabación, cierra recursos de audio y retorna la ruta del WAV."""

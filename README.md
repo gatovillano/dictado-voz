@@ -16,7 +16,8 @@ Permite iniciar y detener la grabación desde un icono en la bandeja del sistema
 - **Atajo global sin root**:
   - Intenta usar `org.freedesktop.portal.GlobalShortcuts` si la app está registrada vía `.desktop`.
   - Fallback automático a lectura pasiva de `/dev/input/event*` (requiere pertenecer al grupo `input`).
-- **STT 100% local**: `faster-whisper` (CTranslate2, rápido en CPU con `int8`, modelo `base` por defecto en español `es`).
+- **STT 100% local**: soporta **NVIDIA Parakeet TDT 0.6B v3** (`onnx-asr`, INT8 ONNX — por defecto, muy rápido y preciso en CPU para español y 24 idiomas europeos más) y **`faster-whisper`** (`tiny`, `base`, `small`, `medium`, `large-v3`).
+- **Modo tiempo real**: con `"realtime": true` (activo por defecto) analiza la ventana de audio con timestamps por palabra, contexto acústico deslizante y acuerdo local (*LocalAgreement-2*) para insertar palabras solo cuando son estables, evitando cortes y duplicados. Al detener, completa la cola final con contexto previo.
 - **Inserción robusta en Wayland**:
   1. `wtype` (protocolo `virtual-keyboard` de Wayland, escribe directo sin tocar el portapapeles).
   2. `ydotool` (vía `ydotoold`, útil en apps XWayland o que ignoran `virtual-keyboard`).
@@ -95,26 +96,36 @@ Edita `~/.config/dictado-voz/config.json`:
 ```json
 {
   "hotkey": "Ctrl+Alt+D",
-  "model": "base",
+  "model": "nemo-parakeet-tdt-0.6b-v3",
   "device": "cpu",
   "compute_type": "int8",
+  "cpu_threads": 0,
   "language": "es",
   "insert_method": "auto",
   "restore_clipboard": true,
   "sample_rate": 16000,
   "audio_device": "",
-  "notifications": true
+  "notifications": true,
+  "realtime": true,
+  "realtime_interval": 0.8,
+  "realtime_commit_delay": 0.8,
+  "realtime_max_chunk": 15.0
 }
 ```
 
 Opciones principales:
 - `hotkey`: combinación global, p. ej. `"Ctrl+Alt+D"`, `"Super+Shift+D"`, `"F9"`.
-- `model`: `"tiny"`, `"base"` (por defecto, buen equilibrio velocidad/precisión), `"small"`, `"medium"`.
-- `language`: `"es"` por defecto; usa `""` para autodetección.
+- `model`: `"nemo-parakeet-tdt-0.6b-v3"` (alias `"parakeet-v3"`, recomendado en CPU por velocidad y precisión en español), o modelos `faster-whisper` (`"tiny"`, `"base"`, `"small"`, `"medium"`, `"large-v3"`).
+- `cpu_threads`: hilos de CPU para inferencia (`0` = automático según núcleos físicos).
+- `language`: `"es"` por defecto para Whisper (`""` para autodetección); Parakeet v3 autodetecta el idioma automáticamente.
 - `insert_method`:
   - `"auto"` (recomendado): intenta `wtype` → `ydotool` → `wl-copy + Ctrl+V`.
   - `"wtype"`, `"ydotool"` o `"clipboard"` para forzar uno específico.
 - `restore_clipboard`: si es `true`, restaura el contenido previo del portapapeles tras usar el fallback `wl-copy + Ctrl+V`.
+- `realtime`: `true` por defecto. Pon `false` si prefieres transcribir todo al detener.
+- `realtime_interval`: cada cuántos segundos revisar el audio nuevo (por defecto `0.8`).
+- `realtime_commit_delay`: margen en segundos antes de confirmar una palabra estable (por defecto `0.8`).
+- `realtime_max_chunk`: ventana máxima en segundos antes de deslizar el contexto de audio hacia adelante (por defecto `15.0`).
 
 ---
 
@@ -144,3 +155,4 @@ cp /home/gato/Proyectos/dictado-voz/service/dictado-voz.desktop ~/.local/share/a
 2. **Apps XWayland o Electron antiguas**: `wtype` usa el protocolo Wayland `virtual-keyboard`; algunas apps XWayland pueden ignorar caracteres acentuados o eventos de `wtype`. En ese caso configura `"insert_method": "ydotool"` (con `ydotoold` activo) o `"clipboard"`.
 3. **Fallback de portapapeles**: si se usa `wl-copy + Ctrl+V`, el portapapeles se sobrescribe brevemente durante ~250 ms antes de restaurarse (si `wl-paste` está instalado).
 4. **Primer arranque**: la descarga inicial del modelo `faster-whisper` requiere conexión a internet una sola vez; después funciona 100% offline.
+5. **Tiempo real**: `faster-whisper` no es un motor de streaming nativo; el dictado en vivo re-transcribe el audio pendiente con solapamiento de contexto y confirma solo segmentos estables. Aun así puede ser menos preciso que el modo por lotes (`realtime: false`), sobre todo en CPU o con frases largas sin pausas. Si notas errores, usa el modo por lotes o sube `realtime_commit_delay`.

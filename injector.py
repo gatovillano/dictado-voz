@@ -146,15 +146,18 @@ def insert_text(
     text: str,
     method: str = "auto",
     restore_clipboard: bool = True,
+    preserve_whitespace: bool = False,
 ) -> Tuple[str, Optional[str]]:
     """
     Inserta `text` en el cursor activo.
+    Si `preserve_whitespace` es True se conservan espacios iniciales/finales
+    (útil para insertar fragmentos incrementales con separación correcta).
     Retorna (metodo_usado, advertencia_opcional).
     Lanza TextInjectorError si ningún método funciona.
     """
-    clean = text.strip()
-    if not clean:
+    if not text.strip():
         raise TextInjectorError("La transcripción está vacía; no se insertó texto.")
+    clean = text if preserve_whitespace else text.strip()
 
     method = (method or "auto").lower().strip()
 
